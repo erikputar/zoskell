@@ -1,0 +1,38 @@
+{
+  "name": "zoskell",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/git": {}
+  },
+  "remoteUser": "vscode",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "haskell.haskell"
+      ],
+      "settings": {
+        // HLS is already installed in the image — use it from PATH
+        "haskell.manageHLS": "PATH",
+        "haskell.formattingProvider": "fourmolu",
+        "haskell.plugin.hlint.diagnosticsOn": true,
+        "haskell.plugin.hlint.codeActionsOn": true,
+        "[haskell]": {
+          "editor.formatOnSave": true,
+          "editor.tabSize": 4,
+          "editor.insertSpaces": true,
+          "editor.rulers": [80]
+        },
+        "files.trimTrailingWhitespace": true,
+        "files.insertFinalNewline": true,
+        "files.exclude": {
+          "dist-newstyle/": true,
+          ".ghc.environment.*": true
+        }
+      }
+    }
+  },
+  // Refresh package index after container starts
+  "postCreateCommand": "cabal update"
+}

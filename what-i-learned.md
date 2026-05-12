@@ -78,3 +78,10 @@ data Foo a = Foo (a -> String)
 `DeriveFunctor` would reject it. You'd need `contramap` (from `Contravariant`), not `fmap`.
 
 `Validator` is safe: `a` only appears inside `Right`, behind a function output — both positive positions.
+
+
+# Applicative vs Semigroup vs Category in this app
+I think I get it:
+  - Applicative: <$> (or pure) + <*> used for combining values within a context and encapsulating the result of the combination within that same context
+  - Semigroup: <> for building validators from other validators, where the validators are independent and errors accumulate. The input/output types are the same, since the validators all independently work on the same input!
+  - Category: >>> chaining validators in a pipeline, where the result of a validator gets passed to the next one. This is also "building validators from other validators", with the difference that these validators are dependendent, since the result gets passed from the previous to the next one! >>> is basically "validate AND possibly transform", then pass the result forward.

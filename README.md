@@ -25,3 +25,15 @@ Write notEmpty, minLength :: Int -> Validator String String, etc. Just functions
 
 ## Phase 6 — validate a record
 Define data User = User { name :: String, email :: String }. Compose with User <$> nameV <*> emailV. Bad input → all errors at once. Good input → Right (User...). This is "parse don't validate" clicking.
+
+## Phase 7 — ergonomic combinator (Semigroup)
+Problem: combining validators with `<*>` requires `(,) <$> v1 <*> v2 <*> v3` — tuple arity grows, awkward. Desired: `v1 <> v2 <> v3` producing a single `Validator e a`, not a nested tuple. Write a `Semigroup` instance for `Validator e a`. Semantics: run both on same input, accumulate errors, return single result if both pass. Constraint: only works when input and output types are the same — these are parallel, independent checks on the same value.
+
+## Phase 8 — parameterize input type
+Problem: current type `Validator e a = Validator (String -> Either (NonEmpty e) a)` hardcodes input as `String`. A validator that parses a `String` into an `Email` newtype cannot then feed its output into a validator that expects an `Email`. Desired: `Validator e i o = Validator (i -> Either (NonEmpty e) o)`. This makes the input type explicit and enables typed transforms — `parseEmail :: Validator e String Email` is now expressible. Refactor all existing validators and instances to the new type.
+
+## Phase 9 — sequential composition (Category)
+Problem: with parameterized input/output types, we want to chain validators in a pipeline — output of one becomes input of the next, short-circuiting on first failure. Desired: `v1 >>> v2` where `v1 :: Validator e i m` and `v2 :: Validator e m o` gives `Validator e i o`. Write a `Category` instance. Semantics: run `v1`, if it fails short-circuit, if it passes feed result into `v2`. Contrast with Phase 7: `<>` is parallel (same types, accumulate), `>>>` is sequential (types chain, short-circuit).
+
+## Phase 10 — refined types ("parse don't validate")
+Problem: newtypes like `Email` or `NonEmptyText` can still be constructed directly, bypassing validation. Desired: make invalid state unrepresentable — the only way to obtain an `Email` is through a validator that checks it. Define newtypes with unexported constructors. Validators become the sole construction path. Compose pipelines: `parseNonEmpty >>> parseEmail >>> extractDomain`. At each step the type proves what has been validated.

@@ -3,10 +3,11 @@ module Main where
 
 import Data.Char (isSpace)
 import Data.List (dropWhileEnd)
+import Data.List.NonEmpty (NonEmpty ((:|)))
 
-data Validator e a = Validator (String -> Either e a)
+data Validator e a = Validator (String -> Either (NonEmpty e) a)
 
-validate :: Validator e a -> String -> Either e a
+validate :: Validator e a -> String -> Either (NonEmpty e) a
 validate (Validator f) = f
 
 instance Functor (Validator e) where
@@ -24,6 +25,7 @@ instance Functor (Validator e) where
                 Right result -> Right (g result)
             )
 
+-- Applicative = independent effects + combine results with a function.
 instance Applicative (Validator e) where
     -- pure :: a -> Validator e a
     pure a = Validator (\_ -> Right a)
@@ -31,26 +33,39 @@ instance Applicative (Validator e) where
     -- (<*>) :: Validator e (a -> b) -> Validator e a -> Validator e b
     vg <*> vx =
         Validator
-            ( \xs -> case validate vg xs of
-                Left e -> Left e
-                Right g -> validate (fmap g vx) xs
+            -- Old implementation without error accumulation
+            -- ( \xs -> case validate vg xs of
+            --     Left e -> Left e
+            --     Right g -> validate (fmap g vx) xs
+            -- )
+            ( \xs -> case (validate vg xs, validate vx xs) of
+                (Left eg, Left ex) -> Left (eg <> ex)
+                (Right g, Right x) -> Right $ g x
+                (Left eg, Right _) -> Left eg
+                (Right _, Left ex) -> Left ex
             )
 
 isNotEmpty :: Validator String String
-isNotEmpty = Validator (\xs -> if null xs then Left "Expected non-empty string" else Right xs)
+isNotEmpty = Validator (\xs -> if null xs then Left ("Expected non-empty string" :| []) else Right xs)
 
 minLength :: Int -> Validator String String
-minLength n = Validator (\xs -> if length xs < n then Left "Expected string with at least n length" else Right xs)
+minLength n = Validator (\xs -> if length xs < n then Left ("Expected string with at least n length" :| []) else Right xs)
 
 isTrimmed :: Validator String String
-isTrimmed = Validator (\xs -> if length (trim xs) == length xs then Right xs else Left "Expected trimmed string")
+isTrimmed = Validator (\xs -> if length (trim xs) == length xs then Right xs else Left ("Expected trimmed string" :| []))
 
 trim :: String -> String
 trim = dropWhile isSpace . dropWhileEnd isSpace
+
+example = (g <$> isTrimmed) <*> minLength 4
+  where
+    g x y = "x is: " ++ x ++ " and y is: " ++ y
 
 main :: IO ()
 main = do
     let input = "hello"
     let fmapped = fmap (++ " hello123") isTrimmed
-    let test = validate fmapped input
+    let test = validate example input
+    let test2 = validate fmapped input
     print test
+    print test2

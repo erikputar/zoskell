@@ -2,8 +2,11 @@
 module Main where
 
 import Data.Char (isSpace)
-import Data.List (dropWhileEnd)
+import Data.List (dropWhileEnd, isInfixOf, isSuffixOf)
 import Data.List.NonEmpty (NonEmpty ((:|)))
+
+import Control.Category (Category, id, (.), (>>>))
+import Prelude hiding (id, (.))
 
 data Validator e i a = Validator (i -> Either (NonEmpty e) a)
 
@@ -55,6 +58,14 @@ instance Semigroup (Validator e i i) where
                 (Right _, Left ex) -> Left ex
             )
 
+instance Category (Validator e) where
+    id = Validator Right
+    (.) (Validator fb) (Validator fa) =
+        -- ( \i -> do
+        --     b <- fa i
+        --     fb b
+        Validator (\i -> fa i >>= fb)
+
 isNotEmpty :: Validator String String String
 isNotEmpty = Validator (\xs -> if null xs then Left ("Expected non-empty string" :| []) else Right xs)
 
@@ -64,23 +75,50 @@ minLength n = Validator (\xs -> if length xs < n then Left ("Expected string wit
 isTrimmed :: Validator String String String
 isTrimmed = Validator (\xs -> if length (trim xs) == length xs then Right xs else Left ("Expected trimmed string" :| []))
 
-semiGroupTest :: Validator String String String
-semiGroupTest = isNotEmpty <> minLength 8
-
 trim :: String -> String
 trim = dropWhile isSpace . dropWhileEnd isSpace
 
-example = (g <$> isTrimmed) <*> minLength 4
+-- Applicative example
+applicativeExample = (g <$> isTrimmed) <*> minLength 4
   where
     g x y = "x is: " ++ x ++ " and y is: " ++ y
+
+-- Semigroup example
+semigroupExample :: Validator String String String
+semigroupExample = isNotEmpty <> minLength 8
+
+-- Category example
+data Email = Email String deriving (Show)
+data GmailEmail = GmailEmail String deriving (Show)
+
+isEmail :: Validator String String Email
+isEmail = Validator (\i -> if '@' `elem` i then Right (Email i) else Left ("Expected string of type email" :| []))
+
+isGmailEmail :: Validator String Email GmailEmail
+isGmailEmail =
+    Validator
+        ( \(Email e) ->
+            if "gmail.com" `isSuffixOf` e
+                then Right (GmailEmail e)
+                else Left ("Expected email to be a gmail.com email" :| [])
+        )
+
+categoryExample :: Validator String String GmailEmail
+categoryExample = isEmail >>> isGmailEmail
 
 main :: IO ()
 main = do
     let input = "hello"
     let fmapped = fmap (++ " hello123") isTrimmed
-    let test = validate example input
+    let test = validate applicativeExample input
     let test2 = validate fmapped input
-    let test3 = validate semiGroupTest "hello"
+    let test3 = validate semigroupExample "hello"
+    let test4 = validate categoryExample "test@gmail.com"
+    putStrLn "TEST:"
     print test
+    putStrLn "TEST2:"
     print test2
+    putStrLn "TEST3:"
     print test3
+    putStrLn "TEST4:"
+    print test4

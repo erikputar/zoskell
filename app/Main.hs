@@ -5,12 +5,12 @@ import Data.Char (isSpace)
 import Data.List (dropWhileEnd)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 
-data Validator e a = Validator (String -> Either (NonEmpty e) a)
+data Validator i e a = Validator (i -> Either (NonEmpty e) a)
 
-validate :: Validator e a -> String -> Either (NonEmpty e) a
+validate :: Validator i e a -> i -> Either (NonEmpty e) a
 validate (Validator f) = f
 
-instance Functor (Validator e) where
+instance Functor (Validator i e) where
     -- fmap :: (a -> b) -> Validator _ a -> Validator _ b
     -- fmap g v =
     fmap g (Validator f) =
@@ -26,7 +26,7 @@ instance Functor (Validator e) where
             )
 
 -- Applicative = independent effects + combine results with a function.
-instance Applicative (Validator e) where
+instance Applicative (Validator i e) where
     -- pure :: a -> Validator e a
     pure a = Validator (\_ -> Right a)
 
@@ -45,11 +45,7 @@ instance Applicative (Validator e) where
                 (Right _, Left ex) -> Left ex
             )
 
--- I have to contstrain a to String, because I want to return the input value
--- if the validators pass. And currently the input type is hardcoded as String.
--- If I use a I get "Could not match expected type a with actual type String" when
--- I return xs!
-instance Semigroup (Validator e String) where
+instance Semigroup (Validator i e i) where
     vg <> vx =
         Validator
             ( \xs -> case (validate vg xs, validate vx xs) of
@@ -59,16 +55,16 @@ instance Semigroup (Validator e String) where
                 (Right _, Left ex) -> Left ex
             )
 
-isNotEmpty :: Validator String String
+isNotEmpty :: Validator String String String
 isNotEmpty = Validator (\xs -> if null xs then Left ("Expected non-empty string" :| []) else Right xs)
 
-minLength :: Int -> Validator String String
+minLength :: Int -> Validator String String String
 minLength n = Validator (\xs -> if length xs < n then Left ("Expected string with at least n length" :| []) else Right xs)
 
-isTrimmed :: Validator String String
+isTrimmed :: Validator String String String
 isTrimmed = Validator (\xs -> if length (trim xs) == length xs then Right xs else Left ("Expected trimmed string" :| []))
 
-semiGroupTest :: Validator String String
+semiGroupTest :: Validator String String String
 semiGroupTest = isNotEmpty <> minLength 8
 
 trim :: String -> String

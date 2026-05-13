@@ -131,6 +131,56 @@ Kinds are Haskell's type system for the type level.
 
 ---
 
+# Category
+
+Generalizes function composition to any arrow-like type, not just `(->)`.
+
+Two methods to implement:
+
+```haskell
+class Category cat where
+  id  :: cat a a
+  (.) :: cat b c -> cat a b -> cat a c
+```
+
+`>>>` is derived for free: `f >>> g = g . f`. Not on the class — once `(.)` exists, `>>>` needs no instance.
+
+Laws: left identity, right identity, associativity.
+
+## What is `cat`?
+
+`cat` is a type variable — but constrained by the method signatures to kind `* -> * -> *`. GHC sees `cat a a`, `cat b c`, `cat a b` — `cat` always applied to two types. Infers `cat :: * -> * -> *`. You cannot pass a plain `*` type like `Int` as `cat`.
+
+## Why method signatures force the kind
+
+No explicit constraint written. GHC unifies all uses of `cat` across the method signatures. Every occurrence has two type arguments applied → `cat` must accept two → kind `* -> * -> *`. Same mechanism as how `instance Functor (Either e)` forces `Either e :: * -> *`.
+
+## `(.)` argument order
+
+`f . g` runs `g` first, then `f`. So `f :: cat b c` is the first argument, `g :: cat a b` second. Right-to-left. `>>>` flips this to left-to-right for pipeline readability.
+
+## What does "arrow-like" mean?
+
+Anything with input and output type slots that can be composed.
+
+`(->)` is the prototype: `a -> b` takes an `a`, produces a `b`. Compose two: output of first matches input of second.
+
+"Arrow-like" = same shape. Two type slots. Can chain. `Category` abstracts over that shape — `Validator e i o` fits because it also has "takes `i`, produces `o`" semantics, even though it's not a raw function.
+
+## Why `Validator e i a` not `Validator i e a`
+
+`Category` needs a type of kind `* -> * -> *` — two free holes representing input and output. Partial application in Haskell is left-to-right, so only the *rightmost* args become the holes.
+
+With `Validator i e a`:
+- Partial application gives `Validator i e` — exposes `a` only. Kind `* -> *`. Wrong.
+
+With `Validator e i a`:
+- Partial application gives `Validator e` — exposes `i` and `a`. Kind `* -> * -> *`. Correct.
+
+`e` moves to front so it gets locked in, leaving `i` (input) and `a` (output) as the two free holes that `Category` expects.
+
+---
+
 # Semigroup
 
 What it is: Set + binary operation that's closed and associative.

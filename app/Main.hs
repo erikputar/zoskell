@@ -5,12 +5,12 @@ import Data.Char (isSpace)
 import Data.List (dropWhileEnd)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 
-data Validator i e a = Validator (i -> Either (NonEmpty e) a)
+data Validator e i a = Validator (i -> Either (NonEmpty e) a)
 
-validate :: Validator i e a -> i -> Either (NonEmpty e) a
+validate :: Validator e i a -> i -> Either (NonEmpty e) a
 validate (Validator f) = f
 
-instance Functor (Validator i e) where
+instance Functor (Validator e i) where
     -- fmap :: (a -> b) -> Validator _ a -> Validator _ b
     -- fmap g v =
     fmap g (Validator f) =
@@ -26,7 +26,7 @@ instance Functor (Validator i e) where
             )
 
 -- Applicative = independent effects + combine results with a function.
-instance Applicative (Validator i e) where
+instance Applicative (Validator e i) where
     -- pure :: a -> Validator e a
     pure a = Validator (\_ -> Right a)
 
@@ -45,7 +45,7 @@ instance Applicative (Validator i e) where
                 (Right _, Left ex) -> Left ex
             )
 
-instance Semigroup (Validator i e i) where
+instance Semigroup (Validator e i i) where
     vg <> vx =
         Validator
             ( \xs -> case (validate vg xs, validate vx xs) of

@@ -45,6 +45,20 @@ instance Applicative (Validator e) where
                 (Right _, Left ex) -> Left ex
             )
 
+-- I have to contstrain a to String, because I want to return the input value
+-- if the validators pass. And currently the input type is hardcoded as String.
+-- If I use a I get "Could not match expected type a with actual type String" when
+-- I return xs!
+instance Semigroup (Validator e String) where
+    vg <> vx =
+        Validator
+            ( \xs -> case (validate vg xs, validate vx xs) of
+                (Left eg, Left ex) -> Left (eg <> ex)
+                (Right _, Right _) -> Right xs
+                (Left eg, Right _) -> Left eg
+                (Right _, Left ex) -> Left ex
+            )
+
 isNotEmpty :: Validator String String
 isNotEmpty = Validator (\xs -> if null xs then Left ("Expected non-empty string" :| []) else Right xs)
 
@@ -53,6 +67,9 @@ minLength n = Validator (\xs -> if length xs < n then Left ("Expected string wit
 
 isTrimmed :: Validator String String
 isTrimmed = Validator (\xs -> if length (trim xs) == length xs then Right xs else Left ("Expected trimmed string" :| []))
+
+semiGroupTest :: Validator String String
+semiGroupTest = isNotEmpty <> minLength 8
 
 trim :: String -> String
 trim = dropWhile isSpace . dropWhileEnd isSpace
@@ -67,5 +84,7 @@ main = do
     let fmapped = fmap (++ " hello123") isTrimmed
     let test = validate example input
     let test2 = validate fmapped input
+    let test3 = validate semiGroupTest "hello"
     print test
     print test2
+    print test3

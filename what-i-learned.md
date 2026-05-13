@@ -85,3 +85,62 @@ I think I get it:
   - Applicative: <$> (or pure) + <*> used for combining values within a context and encapsulating the result of the combination within that same context
   - Semigroup: <> for building validators from other validators, where the validators are independent and errors accumulate. The input/output types are the same, since the validators all independently work on the same input!
   - Category: >>> chaining validators in a pipeline, where the result of a validator gets passed to the next one. This is also "building validators from other validators", with the difference that these validators are dependendent, since the result gets passed from the previous to the next one! >>> is basically "validate AND possibly transform", then pass the result forward.
+
+
+# Kinds
+
+Kind = type of a type. Types classify values. Kinds classify types.
+
+```
+5        :: Int          -- 5 is a value, its type is Int
+"hello"  :: String
+True     :: Bool
+```
+
+```
+Int      :: *            -- Int is a type, its kind is *
+Bool     :: *
+String   :: *
+```
+
+`*` means "complete type, can have values."
+
+Type constructors have kinds with arrows:
+
+```
+Maybe     :: * -> *       -- give it one type, get a type back
+[]        :: * -> *       -- List
+Either    :: * -> * -> *  -- give it two types, get a type back
+Validator :: * -> * -> *  -- same
+```
+
+Just like functions: `Int -> Int` takes value, returns value. `* -> *` takes type, returns type.
+
+```
+Maybe Int         :: *   -- applied, complete, can have values
+Either String Int :: *   -- applied, complete
+Validator e a     :: *   -- applied, complete
+```
+
+Why it matters for type classes:
+
+- `Functor` / `Applicative` expect `f :: * -> *` — so `Validator e` fits, `Validator` alone does not
+- `Semigroup` expects `a :: *` — complete type only, so `Validator e String` fits, `Validator e` does not
+
+Kinds are Haskell's type system for the type level.
+
+---
+
+# Semigroup
+
+What it is: Set + binary operation that's closed and associative.
+
+Closed: combining two a values produces another a. No escaping the type.
+
+Associative: (a <> b) <> c == a <> (b <> c). Grouping doesn't matter.
+
+One function to implement:
+
+(<>) :: a -> a -> a
+
+Called mappend in older Haskell, <> in modern. Combines two values.

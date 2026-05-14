@@ -194,3 +194,53 @@ One function to implement:
 (<>) :: a -> a -> a
 
 Called mappend in older Haskell, <> in modern. Combines two values.
+
+---
+
+# Monad Instance and the `ap` Law
+
+## The Instance
+
+```haskell
+instance Monad (Validator e i) where
+    return = pure
+    (Validator f) >>= g =
+        Validator
+            ( \i -> case f i of
+                Right a -> validate (g a) i
+                Left e  -> Left e
+            )
+```
+
+Monad laws (left identity, right identity, associativity) all hold. Implementation is correct.
+
+## The `ap` Law Tension
+
+Haskell's `Monad` class carries an additional law not enforced by the compiler:
+
+```
+(<*>) = ap
+-- where: ap mg mx = mg >>= \g -> mx >>= \x -> pure (g x)
+```
+
+`ap` derived from `>>=` is sequential — if first fails, second never runs, errors don't accumulate.
+But this app's `<*>` accumulates errors from both sides independently.
+
+So `(<*>) ≠ ap` here. The law is violated.
+
+## Why It's OK for This Design
+
+Each typeclass serves a distinct semantic purpose:
+
+- **Applicative** (`<*>`, `<$>`) — independent validators, combine results, accumulate all errors
+- **Semigroup** (`<>`) — build validators from validators with same `i`/`o` types, accumulate errors
+- **Category** (`>>>`) — chain validators, pipe output of one to input of next (sequential, no accumulation)
+- **Monad** (`>>=`) — like Category, result of previous needed for next (sequential, no accumulation)
+
+Monad and Category share semantics: "previous result required to decide next step." Error accumulation doesn't make sense in either.
+
+## Practical Consequence
+
+GHC doesn't enforce typeclass laws. Code compiles fine. Risk is low in an app. Higher in a library — generic machinery that assumes `(<*>) = ap` will get surprising behavior.
+
+The `validation` package avoids this entirely by providing no `Monad` instance. Valid design choice.

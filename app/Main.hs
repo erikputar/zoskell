@@ -66,6 +66,15 @@ instance Category (Validator e) where
         --     fb b
         Validator (\i -> fa i >>= fb)
 
+instance Monad (Validator e i) where
+    return = pure
+    (Validator f) >>= g =
+        Validator
+            ( \i -> case f i of
+                Right a -> validate (g a) i
+                Left e -> Left e
+            )
+
 isNotEmpty :: Validator String String String
 isNotEmpty = Validator (\xs -> if null xs then Left ("Expected non-empty string" :| []) else Right xs)
 

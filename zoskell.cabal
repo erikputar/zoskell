@@ -21,9 +21,9 @@ common common-options
     OverloadedStrings
     TupleSections
 
-executable zoskell
+library
   import:           common-options
-  main-is:          Main.hs
-  hs-source-dirs:   app
+  hs-source-dirs:   src
+  exposed-modules:  Zoskell.Zoskell, Zoskell.Validator, Zoskell.Primitives
   build-depends:    base ^>=4.18
-  ghc-options:      -threaded -rtsopts -with-rtsopts=-N
+

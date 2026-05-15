@@ -1,51 +1,151 @@
-# Mini Validation Library
+# zoskell
 
-Define `data Validator e a`. Write `Functor` and `Applicative` instances by hand. Compose validators. `Either e a` as core return type. Accumulate errors with `Semigroup`.
+> This is (was) a learning project I used to understand Haskell type classes by implementing instances of them on a real and potentially useful type. The library is fully functional even though it was created as an exercise!
 
-**Why first:** Forces implementing typeclass instances from scratch. Once `Functor`/`Applicative` click on a custom type, everything downstream is easier.
+Haskell validation library with two explicit modes: accumulating errors (`ValidatorA`) and sequential pipelines (`ValidatorM`).
 
-**Key concepts:** Functor/Applicative instances, Either, Semigroup/Monoid, "parse don't validate", type design.
+## Core type
 
-# Phases
+```haskell
+type Validator e i a = i -> Either (NonEmpty e) a
+```
 
-## Phase 1 — core type
-Define data Validator e a = Validator (String -> Either e a). Get it compiling. Call runValidator on a hardcoded string in GHCi.
+`e` — error type, `i` — input type, `a` — output type. Parameterizing input and output enables typed transformation pipelines where each step narrows the type.
 
-## Phase 2 — Functor by hand
-Write fmap manually. No deriving. Test: transform the a side of a passing validator.
+Two newtypes over the same underlying function, zero-cost to convert between them:
 
-## Phase 3 — Applicative by hand
-Write pure and <*>. This is the hard one — thread same input through both sides, combine results. Short-circuit for now (one Left kills it). Test in GHCi.
+```haskell
+newtype ValidatorA e i a = ValidatorA (Validator e i a)  -- Applicative, accumulates errors
+newtype ValidatorM e i a = ValidatorM (Validator e i a)  -- Monad + Category, short-circuits
+```
 
-## Phase 4 — error accumulation
-Change error type to Either [e] a (or NonEmpty e). Rewrite <*> so two Lefts merge via (<>). Now it accumulates. This is the Semigroup moment — feel thedifference from Phase 3.
+## ValidatorA — accumulate all errors
 
-## Phase 5 — primitive validators
-Write notEmpty, minLength :: Int -> Validator String String, etc. Just functions returning Validator. No typeclass magic yet.
+`Applicative` runs all validators on the same input and merges failures via `Semigroup`. Use for independent checks that should all be reported at once.
 
-## Phase 6 — validate a record
-Define data User = User { name :: String, email :: String }. Compose with User <$> nameV <*> emailV. Bad input → all errors at once. Good input → Right (User...). This is "parse don't validate" clicking.
+```haskell
+-- Semigroup: parallel checks on same input, accumulate errors
+passwordStrength :: ValidatorA String String String
+passwordStrength = ValidatorA (minLength 8) <> hasUppercase <> hasDigit <> hasSpecialChar
 
-## Phase 7 — ergonomic combinator (Semigroup)
-Problem: combining validators with `<*>` requires `(,) <$> v1 <*> v2 <*> v3` — tuple arity grows, awkward. Desired: `v1 <> v2 <> v3` producing a single `Validator e a`, not a nested tuple. Write a `Semigroup` instance for `Validator e a`. Semantics: run both on same input, accumulate errors, return single result if both pass. Constraint: only works when input and output types are the same — these are parallel, independent checks on the same value.
+validateA passwordStrength "weak"
+-- Left ("Expected string with at least n length" :| ["Must contain uppercase letter", "Must contain digit", "Must contain special character"])
 
-## Phase 8 — parameterize input type
-Problem: current type `Validator e a = Validator (String -> Either (NonEmpty e) a)` hardcodes input as `String`. A validator that parses a `String` into an `Email` newtype cannot then feed its output into a validator that expects an `Email`. Desired: `Validator e i o = Validator (i -> Either (NonEmpty e) o)`. This makes the input type explicit and enables typed transforms — `parseEmail :: Validator e String Email` is now expressible. Refactor all existing validators and instances to the new type.
+-- Applicative: validate a record, collect all field errors
+data RegistrationInput = RegistrationInput { regName :: String, regEmail :: String, regAge :: String }
+data User = User String Email Int
 
-## Phase 9 — sequential composition (Category)
-Problem: with parameterized input/output types, we want to chain validators in a pipeline — output of one becomes input of the next, short-circuiting on first failure. Desired: `v1 >>> v2` where `v1 :: Validator e i m` and `v2 :: Validator e m o` gives `Validator e i o`. Write a `Category` instance. Semantics: run `v1`, if it fails short-circuit, if it passes feed result into `v2`. Contrast with Phase 7: `<>` is parallel (same types, accumulate), `>>>` is sequential (types chain, short-circuit).
+registrationForm :: ValidatorA String RegistrationInput User
+registrationForm =
+    User
+        <$> field regName (ValidatorA isNotEmpty <> ValidatorA (minLength 2))
+        <*> field regEmail (ValidatorA isEmail)
+        <*> field regAge (toA ageRange)
 
-## Phase 11 — split accumulating vs sequential (ValidatorA / ValidatorM)
-Problem: `Applicative` with error accumulation and `Monad` cannot coexist lawfully — `Monad` requires `(<*>) = ap`, but `ap` is sequential and never accumulates. Desired: keep both semantics, each in the right place. Split into two newtypes over the same underlying function: `ValidatorA e i a` (accumulating, has `Applicative`/`Semigroup`, no `Monad`) and `ValidatorM e i a` (short-circuiting, has `Monad`/`Category`/`Applicative`). Provide `toA`/`toM` conversions — zero cost since the underlying type is identical. Define primitive validators once as plain functions `i -> Either (NonEmpty e) a`, lift into either newtype at use site. Use `ValidatorA` for independent parallel checks (form fields, collect all errors). Use `ValidatorM` for dependent pipelines where output of one feeds the next.
+validateA registrationForm (RegistrationInput "" "notanemail" "999")
+-- Left ("Expected non-empty string" :| ["Must be a valid email", "Expected int to be at most the specified value"])
+```
 
-## Extra — field combinator (ergonomic multi-field Applicative)
-Problem: validating a record with `<$>`/`<*>` requires manually composing each field accessor — `(validateName . Validator (Right . name)) <*> ...` — noise that scales badly. Desired: `field name validateName` that lifts a field extractor and a validator into a validator over the parent record. Write `field :: (i -> f) -> Validator e f a -> Validator e i a`. Semantics: extract the field from input `i`, run the validator on it. Result: `ValidUser <$> field username validateUsername <*> field email validateEmail` — clean Applicative syntax, error accumulation, no boilerplate. Shows how a single combinator unlocks an entire use pattern.
+## ValidatorM — sequential pipeline
 
-## Extra — cross-field validation
-Problem: `field` extracts one field and validates it in isolation — can't express constraints that span multiple fields (e.g. `password == confirmPassword`). Desired: a validator that receives the whole record and checks a relationship between fields. Write it as a plain `Validator e Form ()` that ignores output and signals failure via `Left`. Compose with `<*>` alongside per-field validators: `const <$> validateFields <*> passwordsMatch`. Applicative runs both, accumulates errors from field failures and cross-field failures together. Shows that not all validators need to produce output — some exist only for their error effect.
+`Category` chains validators where the output of one becomes the input of the next. The type at each step proves what has been validated. Short-circuits on first failure.
 
-## Extra — collection validation (validateEach)
-Problem: validating a list of inputs requires running a validator on every element and collecting all failures. Desired: `validateEach :: Validator e i a -> Validator e [i] [a]` — run the same validator across a list, accumulate all errors. Falls out directly from `traverse` and the `Applicative` instance: `Validator (traverse (validate v))`. Works because `Either (NonEmpty e)` is `Applicative` and `traverse` threads it through the list. Shows that a lawful `Applicative` instance gives you `traverse` for free — no extra work required.
+```haskell
+emailPipeline :: ValidatorM String String GmailEmail
+emailPipeline =
+    ValidatorM isTrimmed
+        >>> ValidatorM isNotEmpty
+        >>> ValidatorM isEmail       -- String → Email
+        >>> ValidatorM isGmailEmail  -- Email  → GmailEmail
 
-## Phase 10 — refined types ("parse don't validate")
-Problem: newtypes like `Email` or `NonEmptyText` can still be constructed directly, bypassing validation. Desired: make invalid state unrepresentable — the only way to obtain an `Email` is through a validator that checks it. Define newtypes with unexported constructors. Validators become the sole construction path. Compose pipelines: `parseNonEmpty >>> parseEmail >>> extractDomain`. At each step the type proves what has been validated.
+validateM emailPipeline "user@gmail.com"  -- Right (GmailEmail "user@gmail.com")
+validateM emailPipeline "  notanemail  "  -- Left ("Expected trimmed string" :| [])
+```
+
+`Monad` instance enables dynamic validation where the result of one step drives the next:
+
+```haskell
+scoreGrade :: ValidatorM String String String
+scoreGrade = do
+    score <- ValidatorM isInt
+    if score >= 90 then pure "A"
+    else if score >= 80 then pure "B"
+    else if score >= 70 then pure "C"
+    else ValidatorM (\_ -> err "Below passing grade (70)")
+```
+
+## Converting between modes
+
+`toA` and `toM` are zero-cost — the underlying function is identical:
+
+```haskell
+toA :: ValidatorM e i a -> ValidatorA e i a
+toM :: ValidatorA e i a -> ValidatorM e i a
+```
+
+Build a sequential pipeline in `ValidatorM`, convert to `ValidatorA` for use in an accumulating form:
+
+```haskell
+ageRange :: ValidatorM String String Int
+ageRange = ValidatorM isInt >>> ValidatorM (min 0) >>> ValidatorM (max 150)
+
+field regAge (toA ageRange)  -- used inside a ValidatorA Applicative form
+```
+
+## Primitives
+
+Define validators as plain `Validator e i a` functions, lift at use site:
+
+```haskell
+-- String → String
+isNotEmpty  :: Validator String String String
+minLength   :: Int -> Validator String String String
+maxLength   :: Int -> Validator String String String
+isTrimmed   :: Validator String String String
+
+-- String → Int
+isInt       :: Validator String String Int
+
+-- Int → Int
+min         :: Int -> Validator String Int Int
+max         :: Int -> Validator String Int Int
+
+-- utility
+err         :: e -> Either (NonEmpty e) a
+```
+
+Lift into either mode:
+
+```haskell
+ValidatorA isNotEmpty  -- accumulating
+ValidatorM isNotEmpty  -- sequential
+```
+
+## field combinator
+
+Extract a sub-field from a record and run a validator on it:
+
+```haskell
+field :: (i -> f) -> ValidatorA e f a -> ValidatorA e i a
+```
+
+Enables clean `Applicative` syntax over records without boilerplate.
+
+## When to use which
+
+| Situation | Use |
+|---|---|
+| Independent checks, report all errors | `ValidatorA` + `<>` / `<*>` |
+| Pipeline where output feeds next step | `ValidatorM` + `>>>` |
+| Result of one check drives next check | `ValidatorM` + `do` / `>>=` |
+| Mix both in one form | build pipeline in `ValidatorM`, `toA` to embed |
+
+## Usage
+
+Clone and run the playground. No local Haskell toolchain needed — open in a dev container:
+
+```bash
+git clone https://github.com/erikputar/zoskell
+cd zoskell
+cabal run playground
+```

@@ -1,4 +1,4 @@
-module Zoskell.Validator (Validator, ValidatorA, validateA, ValidatorM, validateM, toA, toM) where
+module Zoskell.Validator (Validator, ValidatorA (..), validateA, ValidatorM (..), validateM, toA, toM) where
 
 import Control.Category (Category (id, (.)))
 import Data.Coerce (coerce)

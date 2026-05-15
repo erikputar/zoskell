@@ -7,9 +7,6 @@ import Prelude hiding (max, min)
 
 import Zoskell.Zoskell
 
-field :: (i -> f) -> ValidatorA e f a -> ValidatorA e i a
-field extract (ValidatorA v) = ValidatorA (v . extract)
-
 -- example 1: password validation
 
 hasUppercase :: ValidatorA String String String

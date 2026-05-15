@@ -1,4 +1,4 @@
-module Zoskell.Validator (Validator, ValidatorA (..), validateA, ValidatorM (..), validateM, toA, toM) where
+module Zoskell.Validator (Validator, ValidatorA (..), validateA, field, ValidatorM (..), validateM, toA, toM) where
 
 import Control.Category (Category (id, (.)))
 import Data.Coerce (coerce)
@@ -41,6 +41,9 @@ instance Semigroup (ValidatorA e i i) where
                 (Left eg, Right _) -> Left eg
                 (Right _, Left ex) -> Left ex
             )
+
+field :: (i -> f) -> ValidatorA e f a -> ValidatorA e i a
+field extract (ValidatorA v) = ValidatorA (v Prelude.. extract)
 
 -- ValidatorM (monad style, error short circuiting)
 newtype ValidatorM e i a = ValidatorM (Validator e i a)
